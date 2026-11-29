@@ -1,0 +1,23 @@
+let OldThumbprint = "INSERT_OLD_THUMBPRINT";
+let OldCert = DeviceTvmCertificateInfo
+| where Thumbprint =~ OldThumbprint
+| extend CommonName = tostring(parse_json(IssuedTo).CommonName)
+| where isnotempty(CommonName)
+| project DeviceId, CommonName,
+    OldExpiration = todatetime(ExpirationDate);
+DeviceTvmCertificateInfo
+| extend CommonName = tostring(parse_json(IssuedTo).CommonName)
+| extend Expiration = todatetime(ExpirationDate)
+| join kind = inner (OldCert) on DeviceId, CommonName
+| join kind = inner (
+    DeviceInfo
+    | summarize arg_max(Timestamp, DeviceName) by DeviceId
+) on DeviceId
+| extend Status = case(
+    Thumbprint =~ OldThumbprint, "To be expired(original certificate)",
+    todatetime(ExpirationDate) > now(), "Renewed",
+    "other expired certificates")
+| project DeviceName, CommonName, Path,
+    IssueDate, ExpirationDate, Thumbprint, Status
+| distinct *
+| order by todatetime(ExpirationDate) desc
